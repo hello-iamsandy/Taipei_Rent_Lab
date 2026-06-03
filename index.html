@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Taipei Rent Lab | 台北租屋分析系統</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;900&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        /* ==========================================
+           全域與基礎設定
+           ========================================== */
+        :root {
+            --bg-color: #0a0a0a;
+            --sidebar-bg: #000000;
+            --text-main: #f5f5f0;
+            --text-muted: #888888;
+            --accent: #d4af37;
+            --border: #222222;
+        }
+
+        body {
+            font-family: 'Playfair Display', 'Noto Serif TC', serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            overflow-x: hidden; 
+        }
+
+        .reveal {
+            opacity: 0;
+            transform: translateY(40px);
+            transition: all 1s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+        .reveal.active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* 視圖切換設定 */
+        #landing-view {
+            width: 100%;
+            transition: opacity 0.8s ease;
+        }
+        #app-view {
+            display: none; 
+            height: 100vh;
+            width: 100%;
+            opacity: 0;
+            transition: opacity 0.8s ease;
+        }
+
+        /* Landing Page: 首頁設計 */
+        .hero {
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+        .hero h1 {
+            font-size: clamp(3rem, 8vw, 6rem);
+            margin: 0;
+            letter-spacing: -0.05em;
+        }
+        .hero p {
+            font-family: 'Segoe UI', sans-serif;
+            color: var(--text-muted);
+            font-size: 1.2rem;
+            margin-top: 20px;
+        }
+        
+        .features-section {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 100px 20px;
+            background-color: #050505;
+        }
+        .features-section h2 {
+            font-size: 2.5rem;
+            margin-bottom: 60px;
+        }
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 30px;
+            width: 100%;
+            max-width: 1200px;
+        }
+        .feature-card {
+            background-color: var(--sidebar-bg);
+            border: 1px solid var(--border);
+            padding: 40px 30px;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.4s ease;
+        }
+        .feature-card:hover {
+            border-color: var(--accent);
+            transform: translateY(-10px);
+            box-shadow: 0 10px 30px rgba(212, 175, 55, 0.15);
+        }
+        .feature-card h3 {
+            font-size: 1.5rem;
+            margin-top: 0;
+            color: var(--accent);
+        }
+        .feature-card p {
+            font-family: 'Segoe UI', sans-serif;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            line-height: 1.6;
+        }
+
+        /* App View: 系統後台與側邊欄收合設計 */
+        .app-layout {
+            display: flex;
+            height: 100vh;
+            width: 100%;
+            position: relative;
+        }
+        
+        /* 側邊欄動畫設定 */
+        .sidebar {
+            width: 260px;
+            background-color: var(--sidebar-bg);
+            border-right: 1px solid var(--border);
+            padding: 40px 0;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            overflow-x: hidden;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .sidebar.collapsed {
+            width: 0;
+            padding: 40px 0;
+            border-right: none;
+            opacity: 0;
+        }
+
+        .brand {
+            font-size: 24px;
+            font-weight: 700;
+            text-align: center;
+            letter-spacing: 2px;
+            margin-bottom: 60px;
+            font-style: italic;
+        }
+        .menu-item {
+            padding: 15px 40px;
+            color: var(--text-muted);
+            font-family: 'Segoe UI', sans-serif;
+            text-decoration: none;
+            font-size: 15px;
+            letter-spacing: 1px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .menu-item:hover, .menu-item.active {
+            color: var(--text-main);
+            background-color: rgba(255,255,255,0.05);
+            border-left: 4px solid var(--accent);
+        }
+
+        /* 漢堡按鈕 */
+        .toggle-btn {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: rgba(0,0,0,0.7);
+            color: var(--accent);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            width: 40px;
+            height: 40px;
+            font-size: 20px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+        }
+        .toggle-btn:hover { background: var(--accent); color: var(--bg-color); }
+        
+        .main-content {
+            flex: 1;
+            padding: 60px 80px;
+            overflow-y: auto;
+            background-color: var(--bg-color);
+            transition: padding 0.4s;
+        }
+        @media (max-width: 768px) { .main-content { padding: 80px 20px 40px 20px; } }
+
+        .page-section { display: none; animation: fadeIn 0.8s; }
+        .page-section.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* 預測表單樣式 */
+        .form-group { margin-bottom: 30px; }
+        label {
+            display: block;
+            margin-bottom: 10px;
+            font-family: 'Segoe UI', sans-serif;
+            font-size: 12px;
+            color: var(--text-muted);
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+        select, input {
+            width: 100%;
+            max-width: 400px;
+            background-color: transparent;
+            border: none;
+            border-bottom: 1px solid var(--border);
+            color: var(--text-main);
+            font-family: 'Playfair Display', serif;
+            font-size: 20px;
+            padding: 10px 0;
+            transition: border-color 0.3s;
+        }
+        select:focus, input:focus { outline: none; border-bottom: 1px solid var(--accent); }
+        select option { background-color: var(--sidebar-bg); }
+        
+        button.btn-predict {
+            background-color: var(--text-main);
+            color: var(--bg-color);
+            border: none;
+            padding: 15px 40px;
+            font-family: 'Playfair Display', serif;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-top: 20px;
+        }
+        button.btn-predict:hover { background-color: var(--accent); }
+
+        #resultArea { margin-top: 40px; display: none; }
+        .rent-price { font-size: 48px; font-weight: 700; color: var(--accent); margin: 10px 0; }
+        
+        /* ==========================================
+           復古生存遊戲與排行榜 (8-bit Retro Style)
+           ========================================== */
+        .retro-console {
+            background-color: #111;
+            border: 4px solid #333;
+            border-radius: 12px;
+            padding: 20px;
+            font-family: 'Courier New', Courier, monospace; 
+            color: #33ff33; 
+            max-width: 900px; 
+            margin: 0 auto;
+            box-shadow: 0 0 20px rgba(51, 255, 51, 0.2), inset 0 0 10px rgba(0,0,0,0.8);
+        }
+        
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 2px dashed #33ff33;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        #funds-display-area { position: relative; }
+        .fund-float {
+            position: absolute; right: 0; top: 20px; font-size: 20px; font-weight: bold;
+            animation: floatUp 1.2s ease-out forwards; pointer-events: none; z-index: 100; white-space: nowrap;
+        }
+        .fund-plus { color: #33ff33; text-shadow: 0 0 5px #000; }
+        .fund-minus { color: #ff3333; text-shadow: 0 0 5px #000; }
+        @keyframes floatUp { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-40px); } }
+
+        #game-canvas {
+            display: block; margin: 0 auto 20px auto; background-color: #1a1a1a; 
+            border: 2px solid #33ff33; border-radius: 8px; max-width: 100%;
+        }
+
+        .hurt { color: #ff3333 !important; animation: shake 0.3s; }
+        @keyframes shake { 0% { transform: translateX(0); } 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-5px); } 100% { transform: translateX(0); } }
+
+        .game-text { font-size: 16px; line-height: 1.5; min-height: 50px; }
+
+        .game-controls { display: flex; flex-direction: column; gap: 10px; }
+        .btn-retro {
+            background-color: transparent; color: #33ff33; border: 2px solid #33ff33; padding: 12px;
+            font-family: 'Courier New', Courier, monospace; font-size: 16px; font-weight: bold; cursor: pointer; transition: all 0.2s;
+        }
+        .btn-retro:hover { background-color: #33ff33; color: #111; }
+
+        .char-selection { display: flex; flex-wrap: wrap; gap: 15px; justify-content: center; margin-bottom: 20px; }
+        .char-card {
+            border: 2px solid #333; background-color: #000; padding: 15px; cursor: pointer; width: 100px; text-align: center; transition: all 0.2s;
+        }
+        .char-card:hover, .char-card.selected { border-color: #33ff33; background-color: #113311; }
+        .char-icon-img { width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; margin-bottom: 10px; }
+        .char-name { font-size: 14px; font-weight: bold; color: #33ff33; }
+        .char-money { font-size: 12px; color: #aaa; margin-top: 5px; }
+
+        #screen-loading { display: none; text-align: center; font-size: 24px; font-weight: bold; padding: 80px 0; animation: pulse 1s infinite alternate; }
+        @keyframes pulse { from { opacity: 0.3; } to { opacity: 1; } }
+
+        /* 排行榜表格樣式 */
+        .leaderboard-table { width: 100%; border-collapse: collapse; margin-top: 20px; font-family: 'Courier New', monospace; }
+        .leaderboard-table th { border-bottom: 2px dashed #33ff33; padding: 10px; text-align: left; color: var(--accent); }
+        .leaderboard-table td { padding: 10px; border-bottom: 1px solid #333; }
+        .rank-1 { color: gold; font-weight: bold; }
+        .rank-2 { color: silver; font-weight: bold; }
+        .rank-3 { color: #cd7f32; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="landing-view">
+        <section class="hero">
+            <h1 class="reveal">Taipei Rent Lab.</h1>
+            <p class="reveal" style="transition-delay: 0.2s;">重新定義租屋體驗。向下滑動探索全新功能。</p>
+            <div class="reveal" style="position: absolute; bottom: 40px; color: var(--text-muted); font-family: 'Segoe UI'; font-size: 12px; letter-spacing: 2px;">SCROLL ↓</div>
+        </section>
+
+        <section class="features-section">
+            <h2 class="reveal">Select a Module.</h2>
+            <div class="card-grid">
+                <div class="feature-card reveal" onclick="enterApp('prediction')">
+                    <h3>01 / 房租預測系統</h3>
+                    <p>輸入區域與物件條件，透過機器學習模型為您精算合理租金，拒絕市場資訊落差。</p>
+                </div>
+                <div class="feature-card reveal" style="transition-delay: 0.1s;" onclick="enterApp('ranking')">
+                    <h3>02 / 單價排行榜</h3>
+                    <p>掌握全台北市 12 行政區的真實行情排序，即時更新的數據圖表分析。</p>
+                </div>
+                <div class="feature-card reveal" style="transition-delay: 0.2s;" onclick="enterApp('heatmap')">
+                    <h3>03 / 空間熱區地圖</h3>
+                    <p>結合 GIS 系統與實價登錄座標，以視覺化熱點呈現台北市租金地勢分布。</p>
+                </div>
+                <div class="feature-card reveal" style="transition-delay: 0.3s;" onclick="enterApp('game')">
+                    <h3>04 / 生存挑戰遊戲</h3>
+                    <p>體驗台北租屋族的每月收支，測試您是否能成功生存。</p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div id="app-view">
+        <div class="app-layout">
+            
+            <button class="toggle-btn" onclick="toggleSidebar()">☰</button>
+
+            <div class="sidebar" id="sidebar">
+                <div class="brand">TAIPEI RENT</div>
+                <a class="menu-item" data-target="prediction" onclick="switchPage('prediction')">房租預測系統</a>
+                <a class="menu-item" data-target="ranking" onclick="switchPage('ranking')">單價排行榜</a>
+                <a class="menu-item" data-target="heatmap" onclick="switchPage('heatmap')">空間熱區地圖</a>
+                <a class="menu-item" data-target="game" onclick="switchPage('game')">生存挑戰遊戲</a>
+            </div>
+
+            <div class="main-content">
+                <div id="prediction" class="page-section">
+                    <h1 style="margin: 0;">Engine.</h1>
+                    <p style="font-family: 'Segoe UI', sans-serif; color: var(--text-muted); margin-bottom: 50px;">透過機器學習演算法精準推估市場合理租金。</p>
+                    
+                    <div class="form-group">
+                        <label>District / 行政區</label>
+                        <select id="district">
+                            <option value="大安區">大安區</option>
+                            <option value="信義區">信義區</option>
+                            <option value="中山區">中山區</option>
+                            <option value="士林區">士林區</option>
+                            <option value="文山區">文山區</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Area / 坪數</label>
+                        <input type="number" id="area" value="10" min="1">
+                    </div>
+                    <div class="form-group">
+                        <label>Age / 屋齡</label>
+                        <input type="number" id="age" value="15" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Floor / 樓層</label>
+                        <input type="number" id="floor" value="4" min="1">
+                    </div>
+
+                    <button class="btn-predict" onclick="calculateRent()">Predict Now</button>
+
+                    <div id="resultArea">
+                        <label>Estimated Total Rent</label>
+                        <div class="rent-price">NT$ <span id="totalRent">0</span></div>
+                        <p style="margin:0; font-family:'Segoe UI'; font-size:14px; color:var(--text-muted);">單坪約 <span id="unitRent">0</span> 元</p>
+                        <div id="linkArea" style="margin-top: 20px;"></div>
+                    </div>
+                </div>
+
+                <div id="ranking" class="page-section">
+                    <h1 style="margin: 0;">Rankings.</h1>
+                    <p style="font-family: 'Segoe UI', sans-serif; color: var(--text-muted); margin-bottom: 30px;">台北市各行政區平均單價排行，數據取自實價登錄分析。</p>
+                    <div style="background-color: #111; padding: 20px; border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+                        <canvas id="rentChart" height="120"></canvas>
+                    </div>
+                </div>
+
+                <div id="heatmap" class="page-section">
+                    <h1 style="margin: 0;">Spatial Heatmap.</h1>
+                    <p style="font-family: 'Segoe UI', sans-serif; color: var(--text-muted); margin-bottom: 30px;">載入真實 GeoJSON 行政區邊界，透過色彩漸層呈現租金地勢分布。</p>
+                    <div style="background-color: #111; padding: 10px; border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+                        <div id="rent-map" style="height: 500px; width: 100%; border-radius: 8px; z-index: 1;"></div>
+                    </div>
+                </div>
+
+                <div id="game" class="page-section">
+                    <h1 style="margin: 0;">Survival Mode.</h1>
+                    <p style="font-family: 'Segoe UI', sans-serif; color: var(--text-muted); margin-bottom: 40px;">台北生存模擬器：帶著有限的資金，試著在台北市活過 30 天並繳出 $25,000 的房租。</p>
+                    
+                    <div class="retro-console">
+                        
+                        <div id="screen-select">
+                            <div class="game-header">SELECT YOUR CHARACTER</div>
+                            <div class="char-selection" id="char-list"></div>
+                            <div class="game-controls">
+                                <button class="btn-retro" onclick="confirmCharacter()">CONFIRM & START</button>
+                            </div>
+                        </div>
+
+                        <div id="screen-loading">
+                            LOADING ASSETS... 
+                        </div>
+
+                        <div id="screen-play" style="display: none;">
+                            <div class="game-header">
+                                <span id="day-display">DAY: 1 / 30</span>
+                                <span id="funds-display-area">
+                                    FUNDS: $<span id="funds-amount">0</span>
+                                </span>
+                            </div>
+                            
+                            <canvas id="game-canvas" width="800" height="200"></canvas>
+
+                            <div class="game-text" id="game-narrative" style="min-height: 60px; margin-bottom: 15px;"></div>
+                            <div class="game-controls" id="game-buttons"></div>
+                        </div>
+
+                        <div id="screen-leaderboard" style="display: none;">
+                            <div class="game-header" style="color: gold;">🏆 GLOBAL LEADERBOARD (LAST 24H)</div>
+                            <p style="font-family: 'Segoe UI'; font-size: 14px; margin-bottom: 20px;">只要餘額突破 $10,000 即可解鎖 VIP 帳號功能（功能開發中，未來將串接後端資料庫）。</p>
+                            
+                            <table class="leaderboard-table" id="leaderboard-data">
+                                <tr><th>RANK</th><th>NAME</th><th>CHARACTER</th><th>FINAL FUNDS</th><th>STATUS</th></tr>
+                            </table>
+
+                            <div class="game-controls" style="margin-top: 30px;">
+                                <button class="btn-retro" onclick="location.reload()">PLAY AGAIN</button>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ==========================================
+           UI 邏輯 (包含側邊欄收合)
+           ========================================== */
+        window.addEventListener('load', () => {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => { if (entry.isIntersecting) entry.target.classList.add("active"); });
+            }, { threshold: 0.1 });
+            document.querySelectorAll(".reveal").forEach(el => observer.observe(el));
+        });
+
+        function enterApp(targetPageId) {
+            const landingView = document.getElementById('landing-view');
+            const appView = document.getElementById('app-view');
+            landingView.style.opacity = '0';
+            setTimeout(() => {
+                landingView.style.display = 'none';
+                appView.style.display = 'block';
+                void appView.offsetWidth; 
+                appView.style.opacity = '1';
+                switchPage(targetPageId);
+            }, 800);
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            sidebar.classList.toggle('collapsed');
+            setTimeout(() => { window.dispatchEvent(new Event('resize')); }, 450);
+        }
+
+        function switchPage(pageId) {
+            document.querySelectorAll('.page-section').forEach(sec => sec.classList.remove('active'));
+            document.querySelectorAll('.menu-item').forEach(item => item.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+            const activeLink = document.querySelector(`.menu-item[data-target="${pageId}"]`);
+            if (activeLink) activeLink.classList.add('active');
+
+            if (pageId === 'ranking') initRankingChart();
+            if (pageId === 'heatmap') initHeatmap();
+        }
+
+        // 預測 API
+        async function calculateRent() {
+            const district = document.getElementById('district').value;
+            const area = parseFloat(document.getElementById('area').value);
+            const age = parseFloat(document.getElementById('age').value);
+            const floor = parseFloat(document.getElementById('floor').value);
+            const sectionMap = { "中正區": 1, "大同區": 2, "中山區": 3, "松山區": 4, "大安區": 5, "萬華區": 6, "信義區": 7, "士林區": 8, "北投區": 9, "內湖區": 10, "南港區": 11, "文山區": 12 };
+            const requestData = { area_ping: area, age_years: age, floor: floor, district: district };
+            try {
+                const response = await fetch('http://127.0.0.1:8000/predict', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestData)
+                });
+                const result = await response.json();
+                document.getElementById('totalRent').innerText = result.預測總租金.toLocaleString();
+                document.getElementById('unitRent').innerText = result.預測單坪租金.toLocaleString();
+                document.getElementById('resultArea').style.display = 'block';
+                const sectionId = sectionMap[district];
+                const url591 = `https://rent.591.com.tw/list?region=1&section=${sectionId}`;
+                document.getElementById('linkArea').innerHTML = `<a href="${url591}" target="_blank" style="color:var(--accent); text-decoration:none; border-bottom:1px solid var(--accent); padding-bottom:2px; font-family:'Segoe UI', sans-serif; font-size:14px;">View on 591 →</a>`;
+            } catch (error) {
+                alert('無法連線到伺服器。請確認後端 FastAPI 已啟動！');
+            }
+        }
+
+        /* ==========================================
+           圖表模組
+           ========================================== */
+        let rentChartInstance = null;
+        function initRankingChart() {
+            const ctx = document.getElementById('rentChart').getContext('2d');
+            if (rentChartInstance) rentChartInstance.destroy();
+            const districts = ['大安區', '信義區', '大同區', '松山區', '中山區', '中正區', '士林區', '萬華區', '內湖區', '南港區', '文山區', '北投區'];
+            const avgRents = [2220, 2071, 1900, 1889, 1889, 1859, 1512, 1474, 1413, 1345, 1215, 1130];
+            rentChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: { labels: districts, datasets: [{ label: '平均單坪租金 (NT$)', data: avgRents, backgroundColor: 'rgba(212, 175, 55, 0.6)', borderColor: '#d4af37', borderWidth: 1, borderRadius: 6, hoverBackgroundColor: 'rgba(212, 175, 55, 1)' }] },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: { labels: { color: '#f5f5f0', font: { family: 'Segoe UI', size: 14 } } },
+                        tooltip: { backgroundColor: 'rgba(0, 0, 0, 0.8)', titleFont: { size: 16 }, bodyFont: { size: 14 }, callbacks: { label: function(context) { return ' ' + context.raw + ' 元/坪'; } } }
+                    },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#333' }, ticks: { color: '#888', font: { family: 'Segoe UI' } } },
+                        x: { grid: { display: false }, ticks: { color: '#888', font: { family: 'Segoe UI', size: 13 } } }
+                    }
+                }
+            });
+        }
+
+        /* ==========================================
+           GIS 空間熱區地圖引擎 (Leaflet + GeoJSON 雙重保險)
+           ========================================== */
+        let mapInstance = null;
+        let geoJsonLayer = null;
+
+        async function initHeatmap() {
+            if (mapInstance !== null) {
+                setTimeout(() => mapInstance.invalidateSize(), 100);
+                return;
+            }
+
+            mapInstance = L.map('rent-map').setView([25.05, 121.54], 12);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; CartoDB',
+                maxZoom: 19
+            }).addTo(mapInstance);
+
+            const districtRents = {
+                '大安區': 2250, '信義區': 2100, '中正區': 1950, '松山區': 1900,
+                '中山區': 1850, '大同區': 1700, '南港區': 1650, '內湖區': 1600,
+                '士林區': 1550, '萬華區': 1450, '北投區': 1350, '文山區': 1200
+            };
+
+            function getColor(rent) {
+                return rent > 2000 ? '#800026' :
+                       rent > 1800 ? '#BD0026' :
+                       rent > 1600 ? '#E31A1C' :
+                       rent > 1400 ? '#FC4E2A' :
+                       rent > 1200 ? '#FD8D3C' :
+                                     '#FEB24C';
+            }
+
+            try {
+                const urls = [
+                    'https://cdn.jsdelivr.net/gh/g0v/twgeojson@master/json/twTown2010.geo.json',
+                    'https://raw.githubusercontent.com/g0v/twgeojson/master/json/twTown2010.geo.json',
+                    'https://raw.githubusercontent.com/kiang/taiwan_geojson/master/twTown1982.geo.json'
+                ];
+                
+                let data = null;
+                for (let url of urls) {
+                    try {
+                        let res = await fetch(url);
+                        if (res.ok) {
+                            data = await res.json();
+                            break;
+                        }
+                    } catch (e) {
+                        console.warn(`嘗試抓取 ${url} 失敗，切換下一個來源...`);
+                    }
+                }
+
+                if (!data || !data.features) {
+                    throw new Error("所有圖資伺服器皆無法連線。");
+                }
+
+                const taipeiFeatures = data.features.filter(f => {
+                    const props = f.properties;
+                    const county = props.COUNTYNAME || props.COUNTY || props.C_Name || props.name;
+                    return county === '臺北市' || county === '台北市';
+                });
+
+                if (taipeiFeatures.length === 0) throw new Error("找不到臺北市的圖資。");
+
+                geoJsonLayer = L.geoJSON(taipeiFeatures, {
+                    style: function (feature) {
+                        const props = feature.properties;
+                        const townName = props.TOWNNAME || props.TOWN || props.T_Name || props.name;
+                        const rent = districtRents[townName] || 0;
+                        return {
+                            fillColor: getColor(rent),
+                            weight: 1,
+                            color: '#ffffff',
+                            dashArray: '3',
+                            fillOpacity: 0.6
+                        };
+                    },
+                    onEachFeature: function (feature, layer) {
+                        const props = feature.properties;
+                        const townName = props.TOWNNAME || props.TOWN || props.T_Name || props.name;
+                        const rent = districtRents[townName] || '無資料';
+                        
+                        layer.bindPopup(`
+                            <div style="font-family:'Segoe UI'; text-align:center; padding: 5px;">
+                                <b style="font-size:18px; color:#333;">${townName}</b><br>
+                                <span style="color:#d4af37; font-weight:bold; font-size:22px;">$${rent}</span> 
+                                <span style="color:#666;">元/坪</span>
+                            </div>
+                        `);
+                        
+                        layer.on({
+                            mouseover: function (e) {
+                                var target = e.target;
+                                target.setStyle({ weight: 4, color: '#d4af37', fillOpacity: 0.9, dashArray: '' });
+                                target.bringToFront();
+                            },
+                            mouseout: function (e) {
+                                geoJsonLayer.resetStyle(e.target);
+                            }
+                        });
+                    }
+                }).addTo(mapInstance);
+
+            } catch (error) {
+                console.warn(error.message);
+                
+                const districtCoords = {
+                    '大安區': [25.0263, 121.5434], '信義區': [25.0324, 121.5681],
+                    '中正區': [25.0323, 121.5183], '松山區': [25.0598, 121.5583],
+                    '中山區': [25.0685, 121.5333], '大同區': [25.0632, 121.5133],
+                    '南港區': [25.0551, 121.6068], '內湖區': [25.0833, 121.5833],
+                    '士林區': [25.1066, 121.5252], '萬華區': [25.0315, 121.4988],
+                    '北投區': [25.1321, 121.4988], '文山區': [24.9897, 121.5752]
+                };
+
+                for (let [town, coords] of Object.entries(districtCoords)) {
+                    const rent = districtRents[town];
+                    let circle = L.circleMarker(coords, {
+                        radius: 15 + (rent - 1200) / 100, 
+                        fillColor: getColor(rent),
+                        color: '#ffffff',
+                        weight: 2,
+                        fillOpacity: 0.8
+                    }).addTo(mapInstance);
+
+                    circle.bindPopup(`
+                        <div style="font-family:'Segoe UI'; text-align:center; padding: 5px;">
+                            <b style="font-size:18px; color:#333;">${town}</b><br>
+                            <span style="color:#d4af37; font-weight:bold; font-size:22px;">$${rent}</span> 
+                            <span style="color:#666;">元/坪</span>
+                        </div>
+                    `);
+
+                    circle.on({
+                        mouseover: function (e) { e.target.setStyle({ weight: 4, color: '#d4af37', fillOpacity: 1 }); },
+                        mouseout: function (e) { e.target.setStyle({ weight: 2, color: '#ffffff', fillOpacity: 0.8 }); }
+                    });
+                }
+            }
+        }
+
+        /* ==========================================
+           遊戲與排行榜大腦
+           ========================================== */
+        let gameDay = 1;
+        let gameFunds = 0;
+        let selectedChar = null;
+        const rentCost = 25000; 
+
+        const characters = [
+            { id: 'c1', name: '平凡學生', money: 28000, imgSrc: 'char1.png' },
+            { id: 'c2', name: '打工戰士', money: 29500, imgSrc: 'char2.png' },
+            { id: 'c3', name: '富二代', money: 40000, imgSrc: 'char3.png' },
+            { id: 'c4', name: '窮苦宅宅', money: 15000, imgSrc: 'char4.png' },
+            { id: 'c5', name: '幸運星', money: 27000, imgSrc: 'char5.png' },
+            { id: 'c6', name: '測量專家', money: 29900, imgSrc: 'char6.png' } 
+        ];
+
+        const charImages = {};
+        characters.forEach(c => {
+            charImages[c.id] = new Image();
+            charImages[c.id].src = c.imgSrc;
+        });
+
+        const dailyEvents = [
+            { text: "搬進新租屋處的第一天，肚子餓了想吃晚餐。", choices: [{ label: "吃巷口便宜麵攤 (-$70)", cost: 70 }, { label: "叫外送犒賞自己 (-$250)", cost: 250 }] },
+            { text: "衛生紙跟沐浴乳都用完了，必須去補貨。", choices: [{ label: "大賣場買家庭號 (-$500)", cost: 500 }, { label: "超商買小包裝 (-$150)", cost: 150 }] },
+            { text: "天氣變好熱，冷氣好像有點不冷...", choices: [{ label: "請師傅來洗冷氣 (-$1500)", cost: 1500 }, { label: "買小電風扇吹 (-$400)", cost: 400 }] },
+            { text: "朋友生日聚餐，約在東區的燒肉店。", choices: [{ label: "義氣相挺吃爆！ (-$1200)", cost: 1200 }, { label: "推託說加班不去 (-$0)", cost: 0 }] },
+            { text: "下雨天出門，雨傘竟然被偷了！", choices: [{ label: "買把堅固的好傘 (-$450)", cost: 450 }, { label: "買輕便透明傘 (-$80)", cost: 80 }] },
+            { text: "需要一套比較正式的衣服參加面試。", choices: [{ label: "百貨公司買一套 (-$3000)", cost: 3000 }, { label: "平價服飾店隨便搭 (-$800)", cost: 800 }] },
+            { text: "週末好無聊，想找點事做。", choices: [{ label: "看場 IMAX 電影 (-$450)", cost: 450 }, { label: "圖書館吹免費冷氣 (-$0)", cost: 0 }] },
+            { text: "手機網路沒有吃到飽，流量快用完了！", choices: [{ label: "加購流量包 (-$250)", cost: 250 }, { label: "連免費 Wi-Fi 撐住 (-$0)", cost: 0 }] },
+            { text: "路過飲料店，突然好想喝手搖飲...", choices: [{ label: "大杯珍珠鮮奶茶 (-$85)", cost: 85 }, { label: "忍住喝白開水 (-$0)", cost: 0 }] },
+            { text: "機車前輪平了，機車行老闆建議馬上換。", choices: [{ label: "安全第一換好輪胎 (-$1200)", cost: 1200 }, { label: "不管它騎慢一點 (-$0)", cost: 0 }] },
+            { text: "朋友揪暑假去日本，要求先代墊訂金。", choices: [{ label: "先付訂金 (-$3000)", cost: 3000 }, { label: "手頭緊婉拒 (-$0)", cost: 0 }] },
+            { text: "想買一套 Python 實價登錄的線上課程。", choices: [{ label: "投資自己！ (-$1200)", cost: 1200 }, { label: "看免費 YouTube (-$0)", cost: 0 }] },
+            { text: "熬夜趕研究報告，肚子超級餓...", choices: [{ label: "點鹽酥雞外送 (-$200)", cost: 200 }, { label: "喝水趕快去睡覺 (-$0)", cost: 0 }] },
+            { text: "跑神經網路模型跑到當機，風扇發出怪聲。", choices: [{ label: "拿去維修站檢測 (-$800)", cost: 800 }, { label: "重開機假裝沒聽到 (-$0)", cost: 0 }] },
+            { text: "爺爺想要一個可以看太極拳教學的網站。", choices: [{ label: "租網域幫爺爺架站 (-$500)", cost: 500 }, { label: "用免費 GitHub 做 (-$0)", cost: 0 }] },
+            { text: "測量實習課需要用到全新的工程計算機。", choices: [{ label: "直接買一台高階的 (-$900)", cost: 900 }, { label: "厚臉皮跟學長借 (-$0)", cost: 0 }] },
+            { text: "衣服累積太多天沒洗，結果洗衣精沒了。", choices: [{ label: "去超市買一罐 (-$150)", cost: 150 }, { label: "用洗髮精將就洗 (-$0)", cost: 0 }] },
+            { text: "看到一本關於 GIS 與空間座標的原文書。", choices: [{ label: "對研究有幫助，買！ (-$1500)", cost: 1500 }, { label: "書店看完重點就好 (-$0)", cost: 0 }] },
+            { text: "騎機車不小心越線，被警察攔下來...", choices: [{ label: "乖乖繳交罰款 (-$900)", cost: 900 }, { label: "苦苦哀求還是被開單 (-$900)", cost: 900 }] },
+            { text: "壓力太大，想去 KTV 唱歌發洩。", choices: [{ label: "揪團唱通宵！ (-$800)", cost: 800 }, { label: "浴室洗澡大聲唱歌 (-$0)", cost: 0 }] },
+            { text: "租屋處的馬桶不通，水快滿出來了！", choices: [{ label: "買強效通管劑 (-$250)", cost: 250 }, { label: "寶特瓶自製工具通 (-$0)", cost: 0 }] },
+            { text: "看到 UN SDG 15 的公益募款活動。", choices: [{ label: "捐款支持環境永續 (-$300)", cost: 300 }, { label: "精神上支持 (-$0)", cost: 0 }] },
+            { text: "準備考試，需要買歷屆試題本。", choices: [{ label: "買整理好的題庫 (-$600)", cost: 600 }, { label: "去圖書館自己印 (-$150)", cost: 150 }] },
+            { text: "發現資料有離群值，想去咖啡廳處理。", choices: [{ label: "點拿鐵坐整天 (-$180)", cost: 180 }, { label: "在悶熱租屋處處理 (-$0)", cost: 0 }] },
+            { text: "逛夜市看到很酷的鍵盤護腕。", choices: [{ label: "買下來愛護手腕 (-$350)", cost: 350 }, { label: "看一看放回去 (-$0)", cost: 0 }] },
+            { text: "經過夾娃娃機店，手很癢。", choices: [{ label: "投錢挑戰一下！ (-$200)", cost: 200 }, { label: "快步走過去 (-$0)", cost: 0 }] },
+            { text: "牙齒突然很痛，必須去看牙醫。", choices: [{ label: "大醫院掛號求診 (-$450)", cost: 450 }, { label: "巷口小診所看 (-$150)", cost: 150 }] },
+            { text: "手機螢幕保護貼破了一個大洞。", choices: [{ label: "通訊行貼一張新的 (-$300)", cost: 300 }, { label: "還能滑就好無視它 (-$0)", cost: 0 }] },
+            { text: "明天交租金，相約吃「最後的晚餐」。", choices: [{ label: "去吃平價牛排 (-$350)", cost: 350 }, { label: "吃泡麵加一顆蛋 (-$50)", cost: 50 }] },
+            { text: "月底打掃房間，在床底找到百元鈔票。", choices: [{ label: "買樂透拚了 (-$100)", cost: 100 }, { label: "存起來當保命錢 (-$0)", cost: 0 }] }
+        ];
+
+        const suddenEvents = [
+            { text: "【突發】路上撿到 500 元！", amount: -500 },
+            { text: "【突發】系上接了導線測量的案子，賺取外快！", amount: -1500 },
+            { text: "【突發】發票中獎啦！", amount: -200 },
+            { text: "【突發】走路沒看路扭到腳去看中醫...", amount: 500 },
+            { text: "【突發】忘記繳卡費被收違約金！", amount: 300 },
+            { text: "【突發】雨傘被偷，只好再買一把...", amount: 200 }
+        ];
+
+        function animateFunds(changeAmount) {
+            const display = document.getElementById('funds-display-area');
+            const floater = document.createElement('div');
+            
+            floater.className = 'fund-float ' + (changeAmount >= 0 ? 'fund-plus' : 'fund-minus');
+            floater.innerText = (changeAmount >= 0 ? '+' : '') + changeAmount;
+            
+            display.appendChild(floater);
+            setTimeout(() => floater.remove(), 1200);
+        }
+
+        function initCharacterSelect() {
+            const list = document.getElementById('char-list');
+            list.innerHTML = '';
+            characters.forEach(c => {
+                const div = document.createElement('div');
+                div.className = 'char-card';
+                div.id = c.id;
+                div.innerHTML = `
+                    <img class="char-icon-img" src="${c.imgSrc}" alt="${c.name}">
+                    <div class="char-name">${c.name}</div>
+                    <div class="char-money">$${c.money}</div>
+                `;
+                div.onclick = () => selectCharacter(c);
+                list.appendChild(div);
+            });
+            selectCharacter(characters[0]);
+        }
+
+        function selectCharacter(char) {
+            selectedChar = char;
+            document.querySelectorAll('.char-card').forEach(el => el.classList.remove('selected'));
+            document.getElementById(char.id).classList.add('selected');
+        }
+
+        function confirmCharacter() {
+            document.getElementById('screen-select').style.display = 'none';
+            document.getElementById('screen-loading').style.display = 'block';
+            
+            function startGame() {
+                document.getElementById('screen-loading').style.display = 'none';
+                document.getElementById('screen-play').style.display = 'block';
+                gameDay = 1;
+                gameFunds = selectedChar.money;
+                eggTriggered = { bank: false, store: false, nccu: false, library: false }; 
+                updateGameUI();
+                nextGameDay();
+            }
+
+            let img = charImages[selectedChar.id];
+
+            if (img.complete && img.naturalWidth > 0) {
+                setTimeout(startGame, 500); 
+            } else {
+                let tempImg = new Image();
+                tempImg.onload = () => {
+                    setTimeout(startGame, 500);
+                };
+                tempImg.onerror = () => {
+                    alert(`⚠️ 圖片載入失敗！\n系統找不到「${selectedChar.imgSrc}」。\n請檢查：\n1. 圖片是否跟 index.html 放在同一個資料夾？\n2. 檔名與大小寫是否完全一致？\n3. 副檔名是 .png 還是 .jpg？`);
+                    document.getElementById('screen-loading').style.display = 'none';
+                    document.getElementById('screen-select').style.display = 'block';
+                };
+                tempImg.src = selectedChar.imgSrc; 
+            }
+        }
+
+        function updateGameUI() {
+            document.getElementById('day-display').innerText = `DAY: ${gameDay} / 30`;
+            document.getElementById('funds-amount').innerText = gameFunds;
+        }
+
+        function nextGameDay() {
+            const narrative = document.getElementById('game-narrative');
+            const btnArea = document.getElementById('game-buttons');
+            
+            document.getElementById('game-canvas').classList.remove('hurt');
+            narrative.classList.remove('hurt');
+
+            if (gameDay > 30) {
+                if (gameFunds >= rentCost) {
+                    let finalScore = gameFunds - rentCost;
+                    narrative.innerHTML = `恭喜撐過月底！<br>扣除房租 $${rentCost}，還剩 $${finalScore}。<br>你準備好將分數上傳至全球排行榜了嗎？`;
+                    btnArea.innerHTML = `
+                        <button class="btn-retro" onclick="submitScore(${finalScore})">上傳分數 ENTER LEADERBOARD</button>
+                        <button class="btn-retro" onclick="location.reload()" style="border-color:#666; color:#666;">不，重新開始</button>
+                    `;
+                } else {
+                    narrative.innerHTML = `GAME OVER.<br>你只剩下 $${gameFunds}，繳不出 $${rentCost} 的房租。<br>只好打包行李回老家了...`;
+                    narrative.classList.add('hurt');
+                    btnArea.innerHTML = `<button class="btn-retro" onclick="location.reload()">PLAY AGAIN</button>`;
+                }
+                return;
+            }
+
+            if (Math.random() < 0.015) {
+                animateFunds(-gameFunds); 
+                gameFunds = 0;
+                updateGameUI();
+                
+                document.getElementById('game-canvas').classList.add('hurt');
+                narrative.innerHTML = `【重大事故】<br>你在測量學實習時，不小心摔壞了系上的高精度經緯儀！<br>賠償金額高達數十萬... 你宣告破產了。`;
+                narrative.classList.add('hurt');
+                
+                btnArea.innerHTML = `<button class="btn-retro" onclick="location.reload()">GAME OVER</button>`;
+                return; 
+            }
+
+            if (Math.random() < 0.2) {
+                const sudden = suddenEvents[Math.floor(Math.random() * suddenEvents.length)];
+                narrative.innerText = `【第 ${gameDay} 天】\n${sudden.text}`;
+                btnArea.innerHTML = `<button class="btn-retro" onclick="makeChoice(${sudden.amount})">繼續</button>`;
+                return;
+            }
+
+            const currentEvent = dailyEvents[(gameDay - 1) % dailyEvents.length];
+            narrative.innerText = `【第 ${gameDay} 天】\n${currentEvent.text}`;
+            btnArea.innerHTML = '';
+            currentEvent.choices.forEach(choice => {
+                const btn = document.createElement('button');
+                btn.className = 'btn-retro';
+                btn.innerText = choice.label;
+                btn.onclick = () => makeChoice(choice.cost);
+                btnArea.appendChild(btn);
+            });
+        }
+
+        function makeChoice(cost) {
+            gameFunds -= cost;
+            animateFunds(-cost); 
+            gameDay++; 
+            updateGameUI();
+            
+            if (cost > 500) {
+                document.getElementById('game-canvas').classList.add('hurt');
+                document.getElementById('game-narrative').classList.add('hurt');
+            }
+            
+            setTimeout(nextGameDay, 400); 
+        }
+
+        // 👉 新增 1：非同步上傳分數函數
+        async function submitScore(score) {
+            let playerName = prompt("請輸入你的大名 (上傳至全球排行榜)：");
+            if (playerName) {
+                const requestData = {
+                    name: playerName,
+                    character: selectedChar.name,
+                    score: score
+                };
+
+                try {
+                    await fetch('http://127.0.0.1:8000/submit_score', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(requestData)
+                    });
+                    
+                    showLeaderboard();
+                } catch (error) {
+                    alert("⚠️ 無法連線到資料庫，請確認終端機的 FastAPI 伺服器已啟動！");
+                    console.error(error);
+                }
+            }
+        }
+
+        // 👉 新增 2：非同步獲取排行榜畫面函數
+        async function showLeaderboard() {
+            document.getElementById('screen-play').style.display = 'none';
+            document.getElementById('screen-leaderboard').style.display = 'block';
+            
+            let table = document.getElementById('leaderboard-data');
+            table.innerHTML = '<tr><th>RANK</th><th>NAME</th><th>CHARACTER</th><th>FINAL FUNDS</th><th>STATUS</th></tr>';
+            
+            try {
+                const response = await fetch('http://127.0.0.1:8000/leaderboard');
+                const leaderboardData = await response.json();
+
+                leaderboardData.forEach((entry, index) => {
+                    let rankClass = index === 0 ? 'rank-1' : index === 1 ? 'rank-2' : index === 2 ? 'rank-3' : '';
+                    let vipBadge = entry.is_vip ? '<span style="color:gold; font-weight:bold;">★ VIP</span>' : '<span style="color:#666;">Standard</span>';
+
+                    let tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="${rankClass}">#${index + 1}</td>
+                        <td class="${rankClass}">${entry.name}</td>
+                        <td>${entry.character}</td>
+                        <td class="${rankClass}">$${entry.score}</td>
+                        <td>${vipBadge}</td>
+                    `;
+                    table.appendChild(tr);
+                });
+            } catch (error) {
+                console.error("無法載入排行榜", error);
+                table.innerHTML += '<tr><td colspan="5" style="text-align:center; color:#ff3333;">⚠️ 資料庫連線失敗，請在終端機啟動後端伺服器</td></tr>';
+            }
+        }
+
+        window.addEventListener('load', initCharacterSelect);
+
+        // --- 3. 2D 畫布與多建築彩蛋引擎 ---
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+
+        const bgImg = new Image();
+        bgImg.src = 'bg.png'; 
+
+        let player = {
+            x: 50, y: 150, width: 32, height: 32, 
+            vx: 0, vy: 0, speed: 5, jumpPower: -9,
+            isJumping: false, jumpCount: 0
+        };
+
+        const gravity = 0.5;
+        const floorY = 175; 
+
+        let eggTriggered = { bank: false, store: false, nccu: false, library: false };
+        let currentZone = null; 
+
+        const buildings = [
+            { name: '銀行', trigger: 'bank', x: 20, width: 120 },
+            { name: '便利商店', trigger: 'store', x: 280, width: 90 },
+            { name: '政治大學', trigger: 'nccu', x: 450, width: 150 },
+            { name: '圖書館', trigger: 'library', x: 670, width: 100 }
+        ];
+
+        let keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+        });
+        window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        function updatePhysics() {
+            if (keys['ArrowRight'] || keys['KeyD']) player.vx = player.speed;
+            else if (keys['ArrowLeft'] || keys['KeyA']) player.vx = -player.speed;
+            else player.vx = 0;
+
+            if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && !player.isJumping) {
+                player.vy = player.jumpPower;
+                player.isJumping = true;
+
+                let inAnyZone = false;
+
+                buildings.forEach(b => {
+                    if (player.x + player.width > b.x && player.x < b.x + b.width) {
+                        inAnyZone = true;
+                        
+                        if (currentZone !== b.trigger) {
+                            currentZone = b.trigger;
+                            player.jumpCount = 0;
+                        }
+
+                        player.jumpCount++;
+
+                        if (player.jumpCount >= 2 && !eggTriggered[b.trigger]) {
+                            eggTriggered[b.trigger] = true; 
+                            
+                            setTimeout(() => {
+                                keys['Space'] = false; 
+                                triggerBuildingEvent(b.trigger);
+                            }, 100);
+                        }
+                    }
+                });
+                
+                if (!inAnyZone) {
+                    currentZone = null;
+                    player.jumpCount = 0;
+                }
+            }
+
+            player.x += player.vx;
+            player.vy += gravity;
+            player.y += player.vy;
+
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+            if (player.y + player.height >= floorY) {
+                player.y = floorY - player.height;
+                player.vy = 0;
+                player.isJumping = false;
+            }
+        }
+
+        function triggerBuildingEvent(triggerName) {
+            let changeAmount = 0;
+            let msg = "";
+
+            if (triggerName === 'bank') {
+                let amt = prompt("【銀行彩蛋】發現秘密提款機！\n輸入領取金額 (最多 3500)：");
+                if (amt && !isNaN(amt) && amt > 0 && amt <= 3500) {
+                    changeAmount = parseInt(amt);
+                    msg = `提款成功！獲得 $${changeAmount}`;
+                } else {
+                    msg = "密碼錯誤，提款卡被沒收了！";
+                }
+            } else if (triggerName === 'store') {
+                changeAmount = -100;
+                msg = "【便利商店】肚子太餓，不小心買了宵夜花掉 $100。";
+            } else if (triggerName === 'nccu') {
+                changeAmount = 1500;
+                msg = "【政治大學】回母校幫忙學弟妹看儀器，賺取外快 $1500！";
+            } else if (triggerName === 'library') {
+                changeAmount = -300;
+                msg = "【圖書館】借書逾期未還，被罰了滯納金 $300。";
+            }
+
+            gameFunds += changeAmount;
+            animateFunds(changeAmount); 
+            updateGameUI();
+            alert(msg);
+        }
+
+        function drawGame() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (bgImg.complete && bgImg.naturalWidth > 0) {
+                ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+            } else {
+                ctx.fillStyle = '#1a1a1a';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            if (selectedChar && charImages[selectedChar.id].complete) {
+                ctx.drawImage(
+                    charImages[selectedChar.id], 
+                    player.x, 
+                    player.y, 
+                    player.width, 
+                    player.height
+                );
+            }
+        }
+
+        function gameLoop() {
+            if (document.getElementById('screen-play').style.display === 'block') {
+                updatePhysics();
+                drawGame();
+            }
+            requestAnimationFrame(gameLoop);
+        }
+        requestAnimationFrame(gameLoop);
+        
+    </script>
+</body>
+</html>
