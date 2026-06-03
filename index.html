@@ -515,7 +515,7 @@
             if (pageId === 'heatmap') initHeatmap();
         }
 
-        // 預測 API
+        // 👉 更新為雲端 API 網址
         async function calculateRent() {
             const district = document.getElementById('district').value;
             const area = parseFloat(document.getElementById('area').value);
@@ -524,7 +524,8 @@
             const sectionMap = { "中正區": 1, "大同區": 2, "中山區": 3, "松山區": 4, "大安區": 5, "萬華區": 6, "信義區": 7, "士林區": 8, "北投區": 9, "內湖區": 10, "南港區": 11, "文山區": 12 };
             const requestData = { area_ping: area, age_years: age, floor: floor, district: district };
             try {
-                const response = await fetch('http://127.0.0.1:8000/predict', {
+                // 這裡改成 Render 網址
+                const response = await fetch('https://taipei-rent-api.onrender.com/predict', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestData)
                 });
                 const result = await response.json();
@@ -535,7 +536,8 @@
                 const url591 = `https://rent.591.com.tw/list?region=1&section=${sectionId}`;
                 document.getElementById('linkArea').innerHTML = `<a href="${url591}" target="_blank" style="color:var(--accent); text-decoration:none; border-bottom:1px solid var(--accent); padding-bottom:2px; font-family:'Segoe UI', sans-serif; font-size:14px;">View on 591 →</a>`;
             } catch (error) {
-                alert('無法連線到伺服器。請確認後端 FastAPI 已啟動！');
+                alert('伺服器正在「喚醒中」，這大約需要 30 到 50 秒，請稍後再試一次！');
+                console.error(error);
             }
         }
 
@@ -566,7 +568,7 @@
         }
 
         /* ==========================================
-           GIS 空間熱區地圖引擎 (Leaflet + GeoJSON 雙重保險)
+           GIS 空間熱區地圖引擎 
            ========================================== */
         let mapInstance = null;
         let geoJsonLayer = null;
@@ -590,12 +592,7 @@
             };
 
             function getColor(rent) {
-                return rent > 2000 ? '#800026' :
-                       rent > 1800 ? '#BD0026' :
-                       rent > 1600 ? '#E31A1C' :
-                       rent > 1400 ? '#FC4E2A' :
-                       rent > 1200 ? '#FD8D3C' :
-                                     '#FEB24C';
+                return rent > 2000 ? '#800026' : rent > 1800 ? '#BD0026' : rent > 1600 ? '#E31A1C' : rent > 1400 ? '#FC4E2A' : rent > 1200 ? '#FD8D3C' : '#FEB24C';
             }
 
             try {
@@ -609,18 +606,11 @@
                 for (let url of urls) {
                     try {
                         let res = await fetch(url);
-                        if (res.ok) {
-                            data = await res.json();
-                            break;
-                        }
-                    } catch (e) {
-                        console.warn(`嘗試抓取 ${url} 失敗，切換下一個來源...`);
-                    }
+                        if (res.ok) { data = await res.json(); break; }
+                    } catch (e) { continue; }
                 }
 
-                if (!data || !data.features) {
-                    throw new Error("所有圖資伺服器皆無法連線。");
-                }
+                if (!data || !data.features) throw new Error("無圖資");
 
                 const taipeiFeatures = data.features.filter(f => {
                     const props = f.properties;
@@ -628,20 +618,12 @@
                     return county === '臺北市' || county === '台北市';
                 });
 
-                if (taipeiFeatures.length === 0) throw new Error("找不到臺北市的圖資。");
-
                 geoJsonLayer = L.geoJSON(taipeiFeatures, {
                     style: function (feature) {
                         const props = feature.properties;
                         const townName = props.TOWNNAME || props.TOWN || props.T_Name || props.name;
                         const rent = districtRents[townName] || 0;
-                        return {
-                            fillColor: getColor(rent),
-                            weight: 1,
-                            color: '#ffffff',
-                            dashArray: '3',
-                            fillOpacity: 0.6
-                        };
+                        return { fillColor: getColor(rent), weight: 1, color: '#ffffff', dashArray: '3', fillOpacity: 0.6 };
                     },
                     onEachFeature: function (feature, layer) {
                         const props = feature.properties;
@@ -662,16 +644,12 @@
                                 target.setStyle({ weight: 4, color: '#d4af37', fillOpacity: 0.9, dashArray: '' });
                                 target.bringToFront();
                             },
-                            mouseout: function (e) {
-                                geoJsonLayer.resetStyle(e.target);
-                            }
+                            mouseout: function (e) { geoJsonLayer.resetStyle(e.target); }
                         });
                     }
                 }).addTo(mapInstance);
 
             } catch (error) {
-                console.warn(error.message);
-                
                 const districtCoords = {
                     '大安區': [25.0263, 121.5434], '信義區': [25.0324, 121.5681],
                     '中正區': [25.0323, 121.5183], '松山區': [25.0598, 121.5583],
@@ -684,25 +662,9 @@
                 for (let [town, coords] of Object.entries(districtCoords)) {
                     const rent = districtRents[town];
                     let circle = L.circleMarker(coords, {
-                        radius: 15 + (rent - 1200) / 100, 
-                        fillColor: getColor(rent),
-                        color: '#ffffff',
-                        weight: 2,
-                        fillOpacity: 0.8
+                        radius: 15 + (rent - 1200) / 100, fillColor: getColor(rent), color: '#ffffff', weight: 2, fillOpacity: 0.8
                     }).addTo(mapInstance);
-
-                    circle.bindPopup(`
-                        <div style="font-family:'Segoe UI'; text-align:center; padding: 5px;">
-                            <b style="font-size:18px; color:#333;">${town}</b><br>
-                            <span style="color:#d4af37; font-weight:bold; font-size:22px;">$${rent}</span> 
-                            <span style="color:#666;">元/坪</span>
-                        </div>
-                    `);
-
-                    circle.on({
-                        mouseover: function (e) { e.target.setStyle({ weight: 4, color: '#d4af37', fillOpacity: 1 }); },
-                        mouseout: function (e) { e.target.setStyle({ weight: 2, color: '#ffffff', fillOpacity: 0.8 }); }
-                    });
+                    circle.bindPopup(`<div style="font-family:'Segoe UI'; text-align:center; padding: 5px;"><b style="font-size:18px; color:#333;">${town}</b><br><span style="color:#d4af37; font-weight:bold; font-size:22px;">$${rent}</span><span style="color:#666;">元/坪</span></div>`);
                 }
             }
         }
@@ -725,12 +687,9 @@
         ];
 
         const charImages = {};
-        characters.forEach(c => {
-            charImages[c.id] = new Image();
-            charImages[c.id].src = c.imgSrc;
-        });
+        characters.forEach(c => { charImages[c.id] = new Image(); charImages[c.id].src = c.imgSrc; });
 
-        const dailyEvents = [
+       const dailyEvents = [
             { text: "搬進新租屋處的第一天，肚子餓了想吃晚餐。", choices: [{ label: "吃巷口便宜麵攤 (-$70)", cost: 70 }, { label: "叫外送犒賞自己 (-$250)", cost: 250 }] },
             { text: "衛生紙跟沐浴乳都用完了，必須去補貨。", choices: [{ label: "大賣場買家庭號 (-$500)", cost: 500 }, { label: "超商買小包裝 (-$150)", cost: 150 }] },
             { text: "天氣變好熱，冷氣好像有點不冷...", choices: [{ label: "請師傅來洗冷氣 (-$1500)", cost: 1500 }, { label: "買小電風扇吹 (-$400)", cost: 400 }] },
@@ -775,10 +734,8 @@
         function animateFunds(changeAmount) {
             const display = document.getElementById('funds-display-area');
             const floater = document.createElement('div');
-            
             floater.className = 'fund-float ' + (changeAmount >= 0 ? 'fund-plus' : 'fund-minus');
             floater.innerText = (changeAmount >= 0 ? '+' : '') + changeAmount;
-            
             display.appendChild(floater);
             setTimeout(() => floater.remove(), 1200);
         }
@@ -790,11 +747,7 @@
                 const div = document.createElement('div');
                 div.className = 'char-card';
                 div.id = c.id;
-                div.innerHTML = `
-                    <img class="char-icon-img" src="${c.imgSrc}" alt="${c.name}">
-                    <div class="char-name">${c.name}</div>
-                    <div class="char-money">$${c.money}</div>
-                `;
+                div.innerHTML = `<img class="char-icon-img" src="${c.imgSrc}" alt="${c.name}"><div class="char-name">${c.name}</div><div class="char-money">$${c.money}</div>`;
                 div.onclick = () => selectCharacter(c);
                 list.appendChild(div);
             });
@@ -822,16 +775,12 @@
             }
 
             let img = charImages[selectedChar.id];
-
-            if (img.complete && img.naturalWidth > 0) {
-                setTimeout(startGame, 500); 
-            } else {
+            if (img.complete && img.naturalWidth > 0) { setTimeout(startGame, 500); } 
+            else {
                 let tempImg = new Image();
-                tempImg.onload = () => {
-                    setTimeout(startGame, 500);
-                };
+                tempImg.onload = () => setTimeout(startGame, 500);
                 tempImg.onerror = () => {
-                    alert(`⚠️ 圖片載入失敗！\n系統找不到「${selectedChar.imgSrc}」。\n請檢查：\n1. 圖片是否跟 index.html 放在同一個資料夾？\n2. 檔名與大小寫是否完全一致？\n3. 副檔名是 .png 還是 .jpg？`);
+                    alert(`⚠️ 圖片載入失敗！系統找不到「${selectedChar.imgSrc}」。`);
                     document.getElementById('screen-loading').style.display = 'none';
                     document.getElementById('screen-select').style.display = 'block';
                 };
@@ -854,13 +803,13 @@
             if (gameDay > 30) {
                 if (gameFunds >= rentCost) {
                     let finalScore = gameFunds - rentCost;
-                    narrative.innerHTML = `恭喜撐過月底！<br>扣除房租 $${rentCost}，還剩 $${finalScore}。<br>你準備好將分數上傳至全球排行榜了嗎？`;
+                    narrative.innerHTML = `恭喜撐過月底！扣除房租後，還剩 $${finalScore}。<br>你準備好將分數上傳至全球排行榜了嗎？`;
                     btnArea.innerHTML = `
                         <button class="btn-retro" onclick="submitScore(${finalScore})">上傳分數 ENTER LEADERBOARD</button>
                         <button class="btn-retro" onclick="location.reload()" style="border-color:#666; color:#666;">不，重新開始</button>
                     `;
                 } else {
-                    narrative.innerHTML = `GAME OVER.<br>你只剩下 $${gameFunds}，繳不出 $${rentCost} 的房租。<br>只好打包行李回老家了...`;
+                    narrative.innerHTML = `GAME OVER.<br>你只剩下 $${gameFunds}，繳不出 $${rentCost} 的房租...`;
                     narrative.classList.add('hurt');
                     btnArea.innerHTML = `<button class="btn-retro" onclick="location.reload()">PLAY AGAIN</button>`;
                 }
@@ -871,11 +820,9 @@
                 animateFunds(-gameFunds); 
                 gameFunds = 0;
                 updateGameUI();
-                
                 document.getElementById('game-canvas').classList.add('hurt');
-                narrative.innerHTML = `【重大事故】<br>你在測量學實習時，不小心摔壞了系上的高精度經緯儀！<br>賠償金額高達數十萬... 你宣告破產了。`;
+                narrative.innerHTML = `【重大事故】<br>你在測量學實習時，不小心摔壞了高精度經緯儀！<br>賠償金額高達數十萬... 你宣告破產了。`;
                 narrative.classList.add('hurt');
-                
                 btnArea.innerHTML = `<button class="btn-retro" onclick="location.reload()">GAME OVER</button>`;
                 return; 
             }
@@ -899,46 +846,24 @@
             });
         }
 
-        function makeChoice(cost) {
-            gameFunds -= cost;
-            animateFunds(-cost); 
-            gameDay++; 
-            updateGameUI();
-            
-            if (cost > 500) {
-                document.getElementById('game-canvas').classList.add('hurt');
-                document.getElementById('game-narrative').classList.add('hurt');
-            }
-            
-            setTimeout(nextGameDay, 400); 
-        }
-
-        // 👉 新增 1：非同步上傳分數函數
+        // 👉 更新為雲端 API 網址
         async function submitScore(score) {
             let playerName = prompt("請輸入你的大名 (上傳至全球排行榜)：");
             if (playerName) {
-                const requestData = {
-                    name: playerName,
-                    character: selectedChar.name,
-                    score: score
-                };
-
+                const requestData = { name: playerName, character: selectedChar.name, score: score };
                 try {
-                    await fetch('http://127.0.0.1:8000/submit_score', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(requestData)
+                    // 這裡改成 Render 網址
+                    await fetch('https://taipei-rent-api.onrender.com/submit_score', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestData)
                     });
-                    
                     showLeaderboard();
                 } catch (error) {
-                    alert("⚠️ 無法連線到資料庫，請確認終端機的 FastAPI 伺服器已啟動！");
-                    console.error(error);
+                    alert("⚠️ 伺服器正在「喚醒中」，請等個 30 秒再重新點擊上傳！");
                 }
             }
         }
 
-        // 👉 新增 2：非同步獲取排行榜畫面函數
+        // 👉 更新為雲端 API 網址
         async function showLeaderboard() {
             document.getElementById('screen-play').style.display = 'none';
             document.getElementById('screen-leaderboard').style.display = 'block';
@@ -947,7 +872,8 @@
             table.innerHTML = '<tr><th>RANK</th><th>NAME</th><th>CHARACTER</th><th>FINAL FUNDS</th><th>STATUS</th></tr>';
             
             try {
-                const response = await fetch('http://127.0.0.1:8000/leaderboard');
+                // 這裡改成 Render 網址
+                const response = await fetch('https://taipei-rent-api.onrender.com/leaderboard');
                 const leaderboardData = await response.json();
 
                 leaderboardData.forEach((entry, index) => {
@@ -965,44 +891,41 @@
                     table.appendChild(tr);
                 });
             } catch (error) {
-                console.error("無法載入排行榜", error);
-                table.innerHTML += '<tr><td colspan="5" style="text-align:center; color:#ff3333;">⚠️ 資料庫連線失敗，請在終端機啟動後端伺服器</td></tr>';
+                table.innerHTML += '<tr><td colspan="5" style="text-align:center; color:#ff3333;">⚠️ 資料庫連線中，請重新整理頁面。</td></tr>';
             }
+        }
+
+        function makeChoice(cost) {
+            gameFunds -= cost;
+            animateFunds(-cost); 
+            gameDay++; 
+            updateGameUI();
+            if (cost > 500) {
+                document.getElementById('game-canvas').classList.add('hurt');
+                document.getElementById('game-narrative').classList.add('hurt');
+            }
+            setTimeout(nextGameDay, 400); 
         }
 
         window.addEventListener('load', initCharacterSelect);
 
-        // --- 3. 2D 畫布與多建築彩蛋引擎 ---
+        // --- Canvas 物理引擎 ---
         const canvas = document.getElementById('game-canvas');
         const ctx = canvas.getContext('2d');
-
         const bgImg = new Image();
         bgImg.src = 'bg.png'; 
 
-        let player = {
-            x: 50, y: 150, width: 32, height: 32, 
-            vx: 0, vy: 0, speed: 5, jumpPower: -9,
-            isJumping: false, jumpCount: 0
-        };
-
-        const gravity = 0.5;
-        const floorY = 175; 
-
+        let player = { x: 50, y: 150, width: 32, height: 32, vx: 0, vy: 0, speed: 5, jumpPower: -9, isJumping: false, jumpCount: 0 };
+        const gravity = 0.5; const floorY = 175; 
         let eggTriggered = { bank: false, store: false, nccu: false, library: false };
         let currentZone = null; 
-
         const buildings = [
-            { name: '銀行', trigger: 'bank', x: 20, width: 120 },
-            { name: '便利商店', trigger: 'store', x: 280, width: 90 },
-            { name: '政治大學', trigger: 'nccu', x: 450, width: 150 },
-            { name: '圖書館', trigger: 'library', x: 670, width: 100 }
+            { name: '銀行', trigger: 'bank', x: 20, width: 120 }, { name: '便利商店', trigger: 'store', x: 280, width: 90 },
+            { name: '政治大學', trigger: 'nccu', x: 450, width: 150 }, { name: '圖書館', trigger: 'library', x: 670, width: 100 }
         ];
 
         let keys = {};
-        window.addEventListener('keydown', (e) => {
-            keys[e.code] = true;
-            if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
-        });
+        window.addEventListener('keydown', (e) => { keys[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); });
         window.addEventListener('keyup', (e) => keys[e.code] = false);
 
         function updatePhysics() {
@@ -1011,111 +934,53 @@
             else player.vx = 0;
 
             if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && !player.isJumping) {
-                player.vy = player.jumpPower;
-                player.isJumping = true;
-
+                player.vy = player.jumpPower; player.isJumping = true;
                 let inAnyZone = false;
-
                 buildings.forEach(b => {
                     if (player.x + player.width > b.x && player.x < b.x + b.width) {
                         inAnyZone = true;
-                        
-                        if (currentZone !== b.trigger) {
-                            currentZone = b.trigger;
-                            player.jumpCount = 0;
-                        }
-
+                        if (currentZone !== b.trigger) { currentZone = b.trigger; player.jumpCount = 0; }
                         player.jumpCount++;
-
                         if (player.jumpCount >= 2 && !eggTriggered[b.trigger]) {
                             eggTriggered[b.trigger] = true; 
-                            
-                            setTimeout(() => {
-                                keys['Space'] = false; 
-                                triggerBuildingEvent(b.trigger);
-                            }, 100);
+                            setTimeout(() => { keys['Space'] = false; triggerBuildingEvent(b.trigger); }, 100);
                         }
                     }
                 });
-                
-                if (!inAnyZone) {
-                    currentZone = null;
-                    player.jumpCount = 0;
-                }
+                if (!inAnyZone) { currentZone = null; player.jumpCount = 0; }
             }
 
-            player.x += player.vx;
-            player.vy += gravity;
-            player.y += player.vy;
-
+            player.x += player.vx; player.vy += gravity; player.y += player.vy;
             if (player.x < 0) player.x = 0;
             if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
-            if (player.y + player.height >= floorY) {
-                player.y = floorY - player.height;
-                player.vy = 0;
-                player.isJumping = false;
-            }
+            if (player.y + player.height >= floorY) { player.y = floorY - player.height; player.vy = 0; player.isJumping = false; }
         }
 
         function triggerBuildingEvent(triggerName) {
-            let changeAmount = 0;
-            let msg = "";
-
+            let changeAmount = 0; let msg = "";
             if (triggerName === 'bank') {
-                let amt = prompt("【銀行彩蛋】發現秘密提款機！\n輸入領取金額 (最多 3500)：");
-                if (amt && !isNaN(amt) && amt > 0 && amt <= 3500) {
-                    changeAmount = parseInt(amt);
-                    msg = `提款成功！獲得 $${changeAmount}`;
-                } else {
-                    msg = "密碼錯誤，提款卡被沒收了！";
-                }
-            } else if (triggerName === 'store') {
-                changeAmount = -100;
-                msg = "【便利商店】肚子太餓，不小心買了宵夜花掉 $100。";
-            } else if (triggerName === 'nccu') {
-                changeAmount = 1500;
-                msg = "【政治大學】回母校幫忙學弟妹看儀器，賺取外快 $1500！";
-            } else if (triggerName === 'library') {
-                changeAmount = -300;
-                msg = "【圖書館】借書逾期未還，被罰了滯納金 $300。";
-            }
+                let amt = prompt("【銀行彩蛋】發現秘密提款機！輸入領取金額 (最多 3500)：");
+                if (amt && !isNaN(amt) && amt > 0 && amt <= 3500) { changeAmount = parseInt(amt); msg = `提款成功！獲得 $${changeAmount}`; } 
+                else { msg = "密碼錯誤，提款卡被沒收了！"; }
+            } else if (triggerName === 'store') { changeAmount = -100; msg = "【便利商店】肚子太餓，買宵夜花掉 $100。"; } 
+            else if (triggerName === 'nccu') { changeAmount = 1500; msg = "【政治大學】回母校幫忙看儀器，賺取外快 $1500！"; } 
+            else if (triggerName === 'library') { changeAmount = -300; msg = "【圖書館】借書逾期，被罰滯納金 $300。"; }
 
-            gameFunds += changeAmount;
-            animateFunds(changeAmount); 
-            updateGameUI();
-            alert(msg);
+            gameFunds += changeAmount; animateFunds(changeAmount); updateGameUI(); alert(msg);
         }
 
         function drawGame() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-            if (bgImg.complete && bgImg.naturalWidth > 0) {
-                ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
-            } else {
-                ctx.fillStyle = '#1a1a1a';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
-
-            if (selectedChar && charImages[selectedChar.id].complete) {
-                ctx.drawImage(
-                    charImages[selectedChar.id], 
-                    player.x, 
-                    player.y, 
-                    player.width, 
-                    player.height
-                );
-            }
+            if (bgImg.complete && bgImg.naturalWidth > 0) ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+            else { ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+            if (selectedChar && charImages[selectedChar.id].complete) ctx.drawImage(charImages[selectedChar.id], player.x, player.y, player.width, player.height);
         }
 
         function gameLoop() {
-            if (document.getElementById('screen-play').style.display === 'block') {
-                updatePhysics();
-                drawGame();
-            }
+            if (document.getElementById('screen-play').style.display === 'block') { updatePhysics(); drawGame(); }
             requestAnimationFrame(gameLoop);
         }
         requestAnimationFrame(gameLoop);
-        
     </script>
 </body>
 </html>
